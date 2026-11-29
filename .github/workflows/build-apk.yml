@@ -1,0 +1,131 @@
+name: Build EduPlatform APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    name: Build Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare Flutter source (auto-unpack zip if uploaded)
+        id: prepare
+        shell: bash
+        run: |
+          ZIP_FILE=$(ls edu-platform-app*.zip 2>/dev/null | head -n 1 || true)
+
+          if [ -n "$ZIP_FILE" ]; then
+            echo "Found $ZIP_FILE — extracting project files..."
+            TMP_DIR=$(mktemp -d)
+            unzip -q "$ZIP_FILE" -d "$TMP_DIR"
+
+            if [ -f "$TMP_DIR/edu-platform-app/pubspec.yaml" ]; then
+              SRC_DIR="$TMP_DIR/edu-platform-app"
+            elif [ -f "$TMP_DIR/pubspec.yaml" ]; then
+              SRC_DIR="$TMP_DIR"
+            else
+              FOUND_PUB=$(find "$TMP_DIR" -maxdepth 3 -name "pubspec.yaml" | head -n 1)
+              if [ -z "$FOUND_PUB" ]; then
+                echo "::error::pubspec.yaml not found inside $ZIP_FILE"
+                exit 1
+              fi
+              SRC_DIR=$(dirname "$FOUND_PUB")
+            fi
+
+            rsync -a --exclude='.git' "$SRC_DIR"/ ./
+            rm -f edu-platform-app*.zip
+            rm -rf "$TMP_DIR"
+            rm -f android/local.properties
+            if [ -f "android/gradlew" ]; then
+              chmod +x android/gradlew
+            fi
+
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -A
+            if ! git diff --cached --quiet; then
+              git commit -m "chore: sync EduPlatform source from zip [skip ci]"
+              git push || echo "Note: could not push unpacked tree; continuing build in workspace."
+            fi
+          fi
+
+          if [ ! -f "pubspec.yaml" ] && [ -f "edu-platform-app/pubspec.yaml" ]; then
+            rsync -a --exclude='.git' edu-platform-app/ ./
+            rm -rf edu-platform-app
+          fi
+
+          if [ ! -f "pubspec.yaml" ]; then
+            echo "Workflow ready! Waiting for edu-platform-app.zip upload."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          rm -f android/local.properties
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Java 21
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Flutter (Stable)
+        if: steps.prepare.outputs.ready == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          channel: 'stable'
+          cache: true
+
+      - name: Ensure Android Gradle Wrapper
+        if: steps.prepare.outputs.ready == 'true'
+        shell: bash
+        run: |
+          if [ ! -f "android/gradle/wrapper/gradle-wrapper.jar" ] || [ ! -f "android/gradlew" ]; then
+            flutter precache --android
+            FLUTTER_BIN=$(dirname "$(which flutter)")
+            WRAPPER_CACHE="$FLUTTER_BIN/cache/artifacts/gradle_wrapper"
+            if [ -d "$WRAPPER_CACHE" ]; then
+              cp -rn "$WRAPPER_CACHE"/* android/ || true
+            else
+              flutter create --platforms=android .
+            fi
+          fi
+          chmod +x android/gradlew
+
+      - name: Install dependencies
+        if: steps.prepare.outputs.ready == 'true'
+        run: flutter pub get
+
+      - name: Build Release APK
+        if: steps.prepare.outputs.ready == 'true'
+        run: flutter build apk --release
+
+      - name: Upload APK Artifact
+        if: steps.prepare.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: EduPlatform-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Publish APK to GitHub Releases
+        if: steps.prepare.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        continue-on-error: true
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: EduPlatform APK (Build #${{ github.run_number }})
+          body: "EduPlatform Android Release APK — নিচের app-release.apk ডাউনলোড করে সরাসরি ফোনে ইনস্টল করুন।"
+          files: build/app/outputs/flutter-apk/app-release.apk
