@@ -31,7 +31,11 @@ class ApiService {
       'Content-Type': 'application/json',
       'User-Agent': _ua,
     };
-    if (token != null) h['Authorization'] = 'Bearer $token';
+    if (token != null && token.isNotEmpty) {
+      h['Authorization'] = 'Bearer $token';
+      // This host strips Authorization, but passes X-API-Token to PHP.
+      h['X-API-Token'] = token;
+    }
     if (_testCookie != null) h['Cookie'] = _testCookie!;
     return h;
   }
