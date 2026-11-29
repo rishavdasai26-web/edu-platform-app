@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:edu_platform_app/models.dart';
 import 'package:edu_platform_app/services/api_service.dart';
@@ -14,6 +15,7 @@ class AdminHome extends StatefulWidget {
 class _AdminHomeState extends State<AdminHome> {
   List<dynamic> _users = [];
   bool _loading = true;
+  String? _loadError;
   final _name = TextEditingController();
   final _email = TextEditingController();
   final _pass = TextEditingController();
@@ -25,20 +27,30 @@ class _AdminHomeState extends State<AdminHome> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    final d = await ApiService.users(t!);
-    _users = d['users'];
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final d = await ApiService.users(t!);
+      if (!mounted) return;
+      setState(() => _users = d['users']);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _createTeacher() async {
-    final t = await Storage.getToken();
-    await ApiService.createTeacher(t!, _name.text, _email.text, _pass.text);
-    _name.clear();
-    _email.clear();
-    _pass.clear();
-    _load();
+    try {
+      final t = await Storage.getToken();
+      await ApiService.createTeacher(t!, _name.text, _email.text, _pass.text);
+      _name.clear();
+      _email.clear();
+      _pass.clear();
+      _load();
+    } catch (e) {
+      if (mounted) showActionError(context, e);
+    }
   }
 
   Future<void> _logout() async {
@@ -57,7 +69,9 @@ class _AdminHomeState extends State<AdminHome> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : _loadError != null
+              ? LoadError(message: _loadError!, onRetry: _load)
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 const Text('Create Teacher', style: TextStyle(fontWeight: FontWeight.bold)),

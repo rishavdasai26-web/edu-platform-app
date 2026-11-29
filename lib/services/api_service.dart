@@ -1,8 +1,17 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart';
 import 'package:edu_platform_app/models.dart';
+
+class ApiException implements Exception {
+  final String message;
+  final int? statusCode;
+  const ApiException(this.message, {this.statusCode});
+  @override
+  String toString() => message;
+}
 
 class ApiService {
   // ⚠️ আপনার domain অনুযায়ী বদলান (https না চললে http ব্যবহার করুন)
@@ -71,24 +80,35 @@ class ApiService {
   static Future<http.Response> _run(
       Future<http.Response> Function(Map<String, String> headers) req,
       String? token) async {
-    var res = await req(_headers(token));
-    if (_isChallenge(res.body)) {
-      _solveChallenge(res.body);
-      res = await req(_headers(token));
+    try {
+      var res = await req(_headers(token)).timeout(const Duration(seconds: 15));
+      if (_isChallenge(res.body)) {
+        _solveChallenge(res.body);
+        res = await req(_headers(token)).timeout(const Duration(seconds: 15));
+      }
+      return res;
+    } on TimeoutException {
+      throw const ApiException('সার্ভারের উত্তর পেতে দেরি হচ্ছে। সংযোগ দেখে আবার চেষ্টা করুন।');
+    } on http.ClientException {
+      throw const ApiException('সার্ভারে সংযোগ করা যায়নি। ইন্টারনেট দেখে আবার চেষ্টা করুন।');
     }
-    return res;
   }
 
   static dynamic _handle(http.Response res) {
     if (_isChallenge(res.body)) {
       throw Exception('হোস্টিং সিকিউরিটি চেক পাস হয়নি — একটু পরে আবার চেষ্টা করুন');
     }
-    final data = jsonDecode(res.body);
+    dynamic data;
+    try {
+      data = jsonDecode(res.body);
+    } on FormatException {
+      throw ApiException('সার্ভার থেকে সঠিক উত্তর পাওয়া যায়নি। আবার চেষ্টা করুন।', statusCode: res.statusCode);
+    }
     if (res.statusCode >= 400) {
       final msg = (data is Map && data['error'] != null)
-          ? data['error']
-          : 'Request failed (${res.statusCode})';
-      throw Exception(msg);
+          ? data['error'].toString()
+          : 'সার্ভারে সমস্যা হয়েছে (${res.statusCode})';
+      throw ApiException(msg, statusCode: res.statusCode);
     }
     return data;
   }

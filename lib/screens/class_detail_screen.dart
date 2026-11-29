@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 import 'package:edu_platform_app/models.dart';
@@ -15,6 +16,7 @@ class ClassDetailScreen extends StatefulWidget {
 class _ClassDetailScreenState extends State<ClassDetailScreen> {
   ClassDetail? _d;
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -23,27 +25,45 @@ class _ClassDetailScreenState extends State<ClassDetailScreen> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    _d = await ApiService.classDetail(widget.classId, t!);
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final data = await ApiService.classDetail(widget.classId, t!);
+      if (!mounted) return;
+      setState(() => _d = data);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _enroll() async {
-    final t = await Storage.getToken();
-    await ApiService.enroll(widget.classId, t!);
-    _load();
+    try {
+      final t = await Storage.getToken();
+      await ApiService.enroll(widget.classId, t!);
+      _load();
+    } catch (e) {
+      if (mounted) showActionError(context, e);
+    }
   }
 
   Future<void> _open(String url) async {
-    final uri = Uri.parse(url);
-    if (await canLaunchUrl(uri)) {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    try {
+      final uri = Uri.parse(url);
+      if (await canLaunchUrl(uri)) {
+        await launchUrl(uri, mode: LaunchMode.externalApplication);
+      }
+    } catch (e) {
+      if (mounted) showActionError(context, e);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading && _loadError != null) {
+      return Scaffold(appBar: AppBar(), body: LoadError(message: _loadError!, onRetry: _load));
+    }
     if (_loading || _d == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }

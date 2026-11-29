@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:edu_platform_app/models.dart';
 import 'package:edu_platform_app/services/api_service.dart';
@@ -16,6 +17,7 @@ class _StudentHomeState extends State<StudentHome> {
   List<ClassItem> _classes = [];
   List<Attendance> _att = [];
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -24,11 +26,18 @@ class _StudentHomeState extends State<StudentHome> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    _classes = await ApiService.classes(t!);
-    _att = await ApiService.attendance(t);
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final classes = await ApiService.classes(t!);
+      final attendance = await ApiService.attendance(t);
+      if (!mounted) return;
+      setState(() { _classes = classes; _att = attendance; });
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   int _count(String s) => _att.where((e) => e.status == s).length;
@@ -49,7 +58,9 @@ class _StudentHomeState extends State<StudentHome> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : _loadError != null
+              ? LoadError(message: _loadError!, onRetry: _load)
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 Card(

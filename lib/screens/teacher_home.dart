@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:edu_platform_app/models.dart';
 import 'package:edu_platform_app/services/api_service.dart';
@@ -15,6 +16,7 @@ class TeacherHome extends StatefulWidget {
 class _TeacherHomeState extends State<TeacherHome> {
   List<ClassItem> _classes = [];
   bool _loading = true;
+  String? _loadError;
   final _title = TextEditingController();
   final _desc = TextEditingController();
   String _type = 'live';
@@ -26,18 +28,29 @@ class _TeacherHomeState extends State<TeacherHome> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    _classes = await ApiService.classes(t!);
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final classes = await ApiService.classes(t!);
+      if (!mounted) return;
+      setState(() => _classes = classes);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _create() async {
-    final t = await Storage.getToken();
-    await ApiService.createClass(t!, _title.text, _desc.text, _type);
-    _title.clear();
-    _desc.clear();
-    _load();
+    try {
+      final t = await Storage.getToken();
+      await ApiService.createClass(t!, _title.text, _desc.text, _type);
+      _title.clear();
+      _desc.clear();
+      _load();
+    } catch (e) {
+      if (mounted) showActionError(context, e);
+    }
   }
 
   Future<void> _logout() async {
@@ -56,7 +69,9 @@ class _TeacherHomeState extends State<TeacherHome> {
       ),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : _loadError != null
+              ? LoadError(message: _loadError!, onRetry: _load)
+              : ListView(
               padding: const EdgeInsets.all(16),
               children: [
                 const Text('Create Class', style: TextStyle(fontWeight: FontWeight.bold)),

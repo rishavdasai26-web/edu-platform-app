@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:edu_platform_app/models.dart';
 import 'package:edu_platform_app/services/api_service.dart';
@@ -13,6 +14,7 @@ class MarkAttendanceScreen extends StatefulWidget {
 class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   List<StudentRow> _students = [];
   bool _loading = true;
+  String? _loadError;
 
   @override
   void initState() {
@@ -21,21 +23,32 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    final d = await ApiService.classStudents(t!, widget.classId);
-    _students = (d['students'] as List).map((e) => StudentRow.fromJson(e)).toList();
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final d = await ApiService.classStudents(t!, widget.classId);
+      final students = (d['students'] as List).map((e) => StudentRow.fromJson(e)).toList();
+      if (!mounted) return;
+      setState(() => _students = students);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _save() async {
-    final t = await Storage.getToken();
-    for (final s in _students) {
-      final st = s.status ?? 'present';
-      await ApiService.mark(widget.classId, s.id, st, t!);
+    try {
+      final t = await Storage.getToken();
+      for (final s in _students) {
+        final st = s.status ?? 'present';
+        await ApiService.mark(widget.classId, s.id, st, t!);
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Attendance saved')));
+    } catch (e) {
+      if (mounted) showActionError(context, e);
     }
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Attendance saved')));
   }
 
   @override
@@ -44,7 +57,9 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
       appBar: AppBar(title: const Text('Mark Attendance')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
+          : _loadError != null
+              ? LoadError(message: _loadError!, onRetry: _load)
+              : ListView(
               children: [
                 ..._students.map((s) => ListTile(
                       title: Text(s.name),
@@ -63,7 +78,7 @@ class _MarkAttendanceScreenState extends State<MarkAttendanceScreen> {
               ],
             ),
       floatingActionButton:
-          FloatingActionButton(onPressed: _save, child: const Icon(Icons.save)),
+          FloatingActionButton(onPressed: _loading || _loadError != null ? null : _save, child: const Icon(Icons.save)),
     );
   }
 }

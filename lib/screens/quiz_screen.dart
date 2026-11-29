@@ -1,3 +1,4 @@
+import 'package:edu_platform_app/screens/load_error.dart';
 import 'package:flutter/material.dart';
 import 'package:edu_platform_app/models.dart';
 import 'package:edu_platform_app/services/api_service.dart';
@@ -14,6 +15,7 @@ class _QuizScreenState extends State<QuizScreen> {
   Quiz? _quiz;
   final Map<int, String> _answers = {};
   bool _loading = true;
+  String? _loadError;
   bool _done = false;
   int _score = 0;
   int _total = 0;
@@ -25,25 +27,39 @@ class _QuizScreenState extends State<QuizScreen> {
   }
 
   Future<void> _load() async {
-    final t = await Storage.getToken();
-    _quiz = await ApiService.quiz(widget.quizId, t!);
-    if (!mounted) return;
-    setState(() => _loading = false);
+    if (mounted) setState(() { _loading = true; _loadError = null; });
+    try {
+      final t = await Storage.getToken();
+      final quiz = await ApiService.quiz(widget.quizId, t!);
+      if (!mounted) return;
+      setState(() => _quiz = quiz);
+    } catch (e) {
+      if (mounted) setState(() => _loadError = errorMessage(e));
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
   }
 
   Future<void> _submit() async {
-    final t = await Storage.getToken();
-    final r = await ApiService.submitQuiz(widget.quizId, _answers, t!);
-    if (!mounted) return;
-    setState(() {
-      _done = true;
-      _score = r['score'] ?? 0;
-      _total = r['total'] ?? 0;
-    });
+    try {
+      final t = await Storage.getToken();
+      final r = await ApiService.submitQuiz(widget.quizId, _answers, t!);
+      if (!mounted) return;
+      setState(() {
+        _done = true;
+        _score = r['score'] ?? 0;
+        _total = r['total'] ?? 0;
+      });
+    } catch (e) {
+      if (mounted) showActionError(context, e);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
+    if (!_loading && _loadError != null) {
+      return Scaffold(appBar: AppBar(), body: LoadError(message: _loadError!, onRetry: _load));
+    }
     if (_loading || _quiz == null) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }

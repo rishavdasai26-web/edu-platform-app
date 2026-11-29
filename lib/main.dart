@@ -25,8 +25,13 @@ class AuthGate extends StatelessWidget {
     return FutureBuilder<String?>(
       future: Storage.getToken(),
       builder: (ctx, snap) {
-        if (!snap.hasData) {
+        if (snap.connectionState != ConnectionState.done) {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
+        }
+        if (snap.hasError) {
+          return const Scaffold(
+            body: Center(child: Text('অ্যাপের তথ্য পড়া যায়নি। অ্যাপটি বন্ধ করে আবার খুলুন।')),
+          );
         }
         if (snap.data != null && snap.data!.isNotEmpty) {
           return const HomeRouter();
